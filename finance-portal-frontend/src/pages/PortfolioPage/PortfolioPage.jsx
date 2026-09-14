@@ -6,7 +6,6 @@ import { useCurrency } from '../../context/CurrencyContext';
 import { useNotify } from '../../context/NotificationContext';
 import { nativeCurrencyForType } from '../../utils/currencyConversion';
 import { displaySymbol } from '../../utils/symbolDisplay';
-import { exportPortfolioExcel, exportPortfolioPdf, loadLogoDataUrl } from '../../utils/portfolioExport';
 import { portfolioApi } from '../../services/api/portfolioApi';
 import { economyApi } from '../../services/api';
 import AddToPortfolioModal from '../../components/portfolio/AddToPortfolioModal';
@@ -287,13 +286,27 @@ const PortfolioPage = () => {
         return { sections, summary: { cards, hasReal }, meta };
     };
 
-    const onExportExcel = () => {
+    /*
+      Dışa aktarma modülü İSTENDİĞİNDE indirilir.
+
+      portfolioExport.js üç ağır kütüphane çekiyor: xlsx (Excel), jsPDF ve
+      jspdf-autotable. Statik import edildiğinde bunlar portföy sayfasının paketine
+      giriyordu — yani portföyünü açan HERKES, dışa aktarmaya hiç basmasa bile
+      hepsini indiriyordu. Sayfa 257 KB'dan 25 KB'a bu yüzden indi.
+
+      Bedeli: düğmeye ilk basışta kısa bir gecikme (dosya inerken). İkincisinde yok,
+      tarayıcı parçayı saklıyor.
+    */
+    const onExportExcel = async () => {
         const data = buildExportData();
-        if (data.sections.length) exportPortfolioExcel(data);
+        if (!data.sections.length) return;
+        const { exportPortfolioExcel } = await import('../../utils/portfolioExport');
+        exportPortfolioExcel(data);
     };
     const onExportPdf = async () => {
         const data = buildExportData();
         if (!data.sections.length) return;
+        const { exportPortfolioPdf, loadLogoDataUrl } = await import('../../utils/portfolioExport');
         const logo = await loadLogoDataUrl();
         await exportPortfolioPdf(data, logo);
     };

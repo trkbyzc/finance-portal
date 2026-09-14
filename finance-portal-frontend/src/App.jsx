@@ -1,3 +1,4 @@
+import { lazy, Suspense } from 'react';
 import { BrowserRouter as Router, Routes, Route } from 'react-router-dom';
 
 import { CurrencyProvider } from './context/CurrencyContext';
@@ -8,35 +9,48 @@ import Navbar from './components/layout/Navbar/Navbar.jsx';
 import DemoModeBanner from './components/layout/DemoModeBanner.jsx';
 import Footer from './components/layout/Footer/Footer.jsx';
 import Dashboard from './pages/Dashboard/Dashboard.jsx';
-import MarketPage from './pages/MarketPage/MarketPage.jsx';
-import NewsPage from './pages/NewsPage/NewsPage';
-import NewsDetailPage from './pages/NewsDetailPage/NewsDetailPage';
-import LiveMarketPage from './pages/LiveMarketPage/LiveMarketPage';
-import InterestPage from './pages/InterestPage/InterestPage.jsx';
-import AssetDetailPage from './pages/AssetDetailPage/AssetDetailPage';
-import MarketListPage from "./pages/MarketListPage/MarketListPage.jsx";
-import BankCurrenciesPage from './pages/BankCurrenciesPage/BankCurrenciesPage.jsx';
-import TurkishGoldPage from './pages/TurkishGoldPage/TurkishGoldPage.jsx';
 
 import AuthCallbackPage from "./pages/AuthPage/AuthCallbackPage.jsx";
 import CallbackPage from './pages/CallbackPage/CallbackPage';
-import ProfilePage from './pages/ProfilePage/ProfilePage';
-import PortfolioPage from './pages/PortfolioPage/PortfolioPage';
-import WatchlistPage from './pages/WatchlistPage/WatchlistPage';
-import SimulationPage from './pages/SimulationPage/SimulationPage';
-import WhatIfPage from './pages/WhatIfPage/WhatIfPage';
-import EconomicCalendarPage from './pages/EconomicCalendarPage/EconomicCalendarPage';
-import PreferencesPage from './pages/PreferencesPage/PreferencesPage';
-import AlarmsPage from './pages/AlarmsPage/AlarmsPage';
-import SavedChartsPage from './pages/SavedChartsPage/SavedChartsPage';
 import ProtectedRoute from './components/ProtectedRoute';
-import AdminPage from './pages/AdminPage/AdminPage.jsx';
 import GlobalTicker from './components/layout/MarketTicker/GlobalTicker';
 import ChatWidget from './components/chat/ChatWidget';
 import ScrollToTopButton from './components/layout/ScrollToTopButton';
 import ScrollToTop from './components/layout/ScrollToTop';
+import RouteFallback from './components/layout/RouteFallback.jsx';
 
 
+
+/*
+ * Sayfalar İSTENDİĞİNDE indirilir.
+ *
+ * Öncesi: 24 rotanın tamamı tek bir pakette geliyordu. Panoyu açan ziyaretçi
+ * admin panelinin, simülasyon modülünün ve grafik kütüphanesinin kodunu da
+ * indirmek zorundaydı — hiç girmeyeceği sayfalar için.
+ *
+ * Dashboard BİLEREK bu listede YOK: en çok açılan sayfa o, ayırmak sadece
+ * gereksiz bir bekleme ekler. Auth callback sayfaları da küçük ve giriş
+ * akışının ortasında olduğu için statik bırakıldı.
+ */
+const MarketPage = lazy(() => import('./pages/MarketPage/MarketPage.jsx'));
+const NewsPage = lazy(() => import('./pages/NewsPage/NewsPage'));
+const NewsDetailPage = lazy(() => import('./pages/NewsDetailPage/NewsDetailPage'));
+const LiveMarketPage = lazy(() => import('./pages/LiveMarketPage/LiveMarketPage'));
+const InterestPage = lazy(() => import('./pages/InterestPage/InterestPage.jsx'));
+const AssetDetailPage = lazy(() => import('./pages/AssetDetailPage/AssetDetailPage'));
+const MarketListPage = lazy(() => import('./pages/MarketListPage/MarketListPage.jsx'));
+const BankCurrenciesPage = lazy(() => import('./pages/BankCurrenciesPage/BankCurrenciesPage.jsx'));
+const TurkishGoldPage = lazy(() => import('./pages/TurkishGoldPage/TurkishGoldPage.jsx'));
+const ProfilePage = lazy(() => import('./pages/ProfilePage/ProfilePage'));
+const PortfolioPage = lazy(() => import('./pages/PortfolioPage/PortfolioPage'));
+const WatchlistPage = lazy(() => import('./pages/WatchlistPage/WatchlistPage'));
+const SimulationPage = lazy(() => import('./pages/SimulationPage/SimulationPage'));
+const WhatIfPage = lazy(() => import('./pages/WhatIfPage/WhatIfPage'));
+const EconomicCalendarPage = lazy(() => import('./pages/EconomicCalendarPage/EconomicCalendarPage'));
+const PreferencesPage = lazy(() => import('./pages/PreferencesPage/PreferencesPage'));
+const AlarmsPage = lazy(() => import('./pages/AlarmsPage/AlarmsPage'));
+const SavedChartsPage = lazy(() => import('./pages/SavedChartsPage/SavedChartsPage'));
+const AdminPage = lazy(() => import('./pages/AdminPage/AdminPage.jsx'));
 
 function App() {
     return (
@@ -50,6 +64,7 @@ function App() {
                         <Navbar />
                         <GlobalTicker />
                         <main>
+                            <Suspense fallback={<RouteFallback />}>
                             <Routes>
                                 <Route path="/" element={<Dashboard />} />
                                 <Route path="/markets/:category" element={<MarketPage />} />
@@ -77,6 +92,7 @@ function App() {
                                 <Route path="/alarms" element={<ProtectedRoute><AlarmsPage /></ProtectedRoute>} />
                                 <Route path="/saved-charts" element={<ProtectedRoute><SavedChartsPage /></ProtectedRoute>} />
                             </Routes>
+                            </Suspense>
                         </main>
                         <Footer />
                         <ChatWidget />
