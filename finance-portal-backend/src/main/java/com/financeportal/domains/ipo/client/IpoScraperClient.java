@@ -58,6 +58,13 @@ public class IpoScraperClient {
 
                 if (card != null && !card.select("time").isEmpty()) {
                     String dateStr = card.select("time").text().trim();
+
+                    // Tarih filtresi EN BASTA: asagidaki fiyat cozumlemesi, fiyati
+                    // "Belirsiz" kalan her arz icin ayri bir detay sayfasi indiriyor.
+                    // Once filtrelemezsek gecmis arzlar icin de onlarca istek atilir
+                    // ve sonuc bos donse bile cagri ~50 saniye suruyordu.
+                    if (!isFutureOrPresentIpo(dateStr, today)) continue;
+
                     String ticker = card.select(".il-bist-kod").text().trim();
                     if (ticker.isEmpty()) ticker = "IPO";
 
@@ -100,9 +107,7 @@ public class IpoScraperClient {
                         }
                     }
 
-                    if (isFutureOrPresentIpo(dateStr, today)) {
-                        ipoList.add(new IpoDto(companyName.replace("Halka Arz", "").trim(), ticker, dateStr, url, price, "Talep Toplama Bekleniyor"));
-                    }
+                    ipoList.add(new IpoDto(companyName.replace("Halka Arz", "").trim(), ticker, dateStr, url, price, "Talep Toplama Bekleniyor"));
                 }
             }
             log.info("[SCRAPER_IPO] Başarıyla {} adet güncel arz çekildi ({} ms).", ipoList.size(), (System.currentTimeMillis() - startTime));
