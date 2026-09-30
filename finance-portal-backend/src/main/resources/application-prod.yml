@@ -147,10 +147,17 @@ data-sources:
         canlı demoda kapalıdır.
 
     # --- Kazıma (scraping): canlıda kapalı ---
-    # TEFAS resmî bir kamu platformudur (Takasbank işletir) ve fon fiyatları
-    # kamuya açık veridir; bu yüzden canlıda da gerçek veriyle çalışır.
     tefas:
-      enabled: true
+      enabled: false
+      demo-data: true
+      note: >-
+        TEFAS fonları Takasbank'ın işlettiği resmî platformdan alınır ve fon
+        fiyatları kamuya açık veridir. Buna karşın tefas.gov.tr robots.txt
+        dosyası /api/ yolunu bütün otomatik istemcilere kapatmış; yani sitenin
+        beyan ettiği tercih, bu ucun program aracılığıyla çağrılmaması.
+        Kendi makinemizde kullanmak ile veriyi anonim ziyaretçilere sunmak aynı
+        şey olmadığı için canlı demoda kapalı tutuluyor. Yerel kurulumda bu
+        bölüm tam çalışır.
 
     tradingview-scanner:
       enabled: false

@@ -1,7 +1,7 @@
 package com.financeportal.domains.chart.strategy.impl;
 
 import com.financeportal.domains.chart.strategy.ChartDataStrategy;
-import com.financeportal.domains.fund.client.TefasFundClient;
+import com.financeportal.domains.fund.service.FundService;
 import com.financeportal.model.dto.market.HistoricalDataDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -16,7 +16,7 @@ import java.util.List;
 @Slf4j
 public class FundChartStrategy implements ChartDataStrategy {
 
-    private final TefasFundClient tefasFundClient;
+    private final FundService fundService;
 
     @Override
     public boolean supports(String category, String symbol) {
@@ -32,7 +32,7 @@ public class FundChartStrategy implements ChartDataStrategy {
     @Override
     public List<HistoricalDataDto> fetchHistoricalData(String symbol, String range, String interval, String startDate, String endDate) {
         log.info("[CHART STRATEGY] TEFAS Fon grafiği çekiliyor: {}", symbol);
-        // API'ye gönderirken orijinal sembolü trim'leyip gönderiyoruz
-        return tefasFundClient.fetchFundHistory(symbol != null ? symbol.trim() : "", range);
+        // Geçmiş, bütün fonlar için toplu çekilip önbellekte tutuluyor (bkz. FundService).
+        return fundService.getFundHistory(symbol, range);
     }
 }

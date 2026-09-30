@@ -29,14 +29,18 @@ import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 
 /**
  * TEFAS platformunun resmi fon verisi ucunu okur.
  *
  * <p>Ucun iki katı kuralı bu sınıfın tasarımını belirliyor: bir istek en fazla
- * <b>1 aylık</b> aralık döndürür ve dakikada yalnızca birkaç istek kabul edilir.
+ * <b>1 aylık</b> aralık döndürür ve dakikada yalnızca birkaç isteğe izin verir.
  * Bu yüzden liste tek istekle çekilir, fiyat geçmişi ise aylık parçalara bölünüp
- * sırayla istenir.
+ * hepsi aynı anda istenir (ardışık göndermek grafiği saniyelerce bekletiyordu).
  *
  * <p>Uygulamanın paylaşılan {@code RestTemplate} nesnesi yerine burada Java'nın
  * kendi HTTP istemcisi kullanılıyor: Spring 6.1 istek gövdesini parçalı
@@ -77,14 +81,27 @@ public class TefasFundClient {
      */
     private static final int LIST_WINDOW_DAYS = 7;
 
-    /** Geçmişte en fazla bu kadar aylık parça istenir (1 yıl) — hız sınırı koruması. */
-    private static final int MAX_HISTORY_CHUNKS = 12;
+    /**
+     * Geçmişte en fazla bu kadar aylık parça istenir; yani grafik en çok son
+     * 6 ayı gösterir. Sınır ucun hız sınırından geliyor: 12 parça (1 yıl)
+     * denendiğinde istekler 429 yiyip yarısı boş dönüyor, 6 parça tek turda
+     * geçiyor. Daha uzun geçmiş istenirse doğru çözüm, günlük fiyatları kendi
+     * veritabanımızda biriktirmek olur.
+     */
+    private static final int MAX_HISTORY_CHUNKS = 6;
 
-    /** Parçalar arası bekleme; uç dakikada birkaç isteği geçince 429 döndürüyor. */
-    private static final long CHUNK_PAUSE_MS = 1200L;
+    /** Parça başına bekleme payı. */
+    private static final long CHUNK_TIMEOUT_SEC = 30L;
 
-    /** 429 sonrası geri çekilme süresi. */
-    private static final long RATE_LIMIT_BACKOFF_MS = 5000L;
+    /** Hız sınırına takılan parça bu süre sonra bir kez daha denenir. */
+    private static final long RATE_LIMIT_RETRY_MS = 1500L;
+
+    /**
+     * Parçalar eşzamanlı isteniyor: uç paralel isteklere yanıt veriyor ve
+     * 6 parça ardışık gönderildiğinde ~8 saniye, aynı anda gönderildiğinde
+     * ~1 saniye sürüyor. Tomcat thread'ini bloklamamak için ayrı havuz.
+     */
+    private final ExecutorService executor = Executors.newFixedThreadPool(MAX_HISTORY_CHUNKS);
 
     /** Uç, tarayıcıdan geliyormuş gibi görünen isteklere yanıt veriyor. */
     private static final String USER_AGENT =
@@ -150,9 +167,9 @@ public class TefasFundClient {
 
     /**
      * Bir fonun pay fiyatı geçmişini döndürür. Uç bir istekte yalnızca 1 aylık
-     * aralık verdiği için istenen dönem aylık parçalara bölünüp sırayla çekilir;
-     * uç hız sınırına takılırsa o ana kadar toplanan kısım döndürülür ki grafik
-     * tamamen boş kalmasın.
+     * aralık verdiği için istenen dönem aylık parçalara bölünür ve parçalar
+     * eşzamanlı istenir. Bir parça alınamazsa grafik o aralıkta seyrekleşir;
+     * tamamen boş kalmasındansa eldeki parçalarla çizilmesi yeğ.
      */
     public List<HistoricalDataDto> fetchFundHistory(String symbol, String range) {
         // Kaynak bu ortamda sunulmuyorsa dis cagri hic yapilmaz.
@@ -165,64 +182,142 @@ public class TefasFundClient {
         long startTime = System.currentTimeMillis();
         String fundCode = symbol.trim().toUpperCase();
         LocalDate today = LocalDate.now();
-        LocalDate start = startDateFor(range, today);
+        List<LocalDate[]> chunks = monthlyChunks(startDateFor(range, today), today);
 
-        List<TefasFundRecord> collected = new ArrayList<>();
-        LocalDate chunkEnd = today;
-        int chunk = 0;
-
-        while (!chunkEnd.isBefore(start) && chunk < MAX_HISTORY_CHUNKS) {
-            LocalDate chunkStart = chunkEnd.minusDays(29);
-            if (chunkStart.isBefore(start)) chunkStart = start;
-
-            try {
-                collected.addAll(requestRecords(fundCode, chunkStart, chunkEnd));
-            } catch (TefasRateLimitedException e) {
-                // Uç bizi yavaşlatıyor: bir kez geri çekilip aynı parçayı tekrar deniyoruz.
-                log.warn("[TEFAS_FUND] Hiz sinirina takildi ({}), {} ms bekleniyor.", fundCode, RATE_LIMIT_BACKOFF_MS);
-                if (!pause(RATE_LIMIT_BACKOFF_MS)) break;
-                try {
-                    collected.addAll(requestRecords(fundCode, chunkStart, chunkEnd));
-                } catch (Exception retryError) {
-                    if (retryError instanceof InterruptedException) Thread.currentThread().interrupt();
-                    log.warn("[TEFAS_FUND] Parca yeniden denemede de alinamadi ({}): {}", fundCode, retryError.getMessage());
-                    break;
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                log.warn("[TEFAS_FUND] Gecmis cekimi kesildi ({}).", fundCode);
-                break;
-            } catch (Exception e) {
-                log.warn("[TEFAS_FUND] Gecmis parcasi alinamadi ({}): {}", fundCode, e.getMessage());
-                break;
-            }
-
-            chunkEnd = chunkStart.minusDays(1);
-            chunk++;
-            if (!chunkEnd.isBefore(start) && chunk < MAX_HISTORY_CHUNKS && !pause(CHUNK_PAUSE_MS)) break;
-        }
-
-        List<HistoricalDataDto> historyList = new ArrayList<>(collected.size());
-        collected.stream()
+        List<HistoricalDataDto> historyList = fetchChunksInParallel(fundCode, chunks).stream()
                 .filter(record -> record != null && record.getTarih() != null && record.getFiyat() != null)
                 .sorted(Comparator.comparing(TefasFundRecord::getTarih))
-                .forEach(record -> {
-                    HistoricalDataDto dto = new HistoricalDataDto();
-                    dto.setDate(record.getTarih());
-                    dto.setTimestamp(record.getTarih().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
-                    // Fonun tek bir pay fiyatı vardır; mum grafiği için dört değer de aynı.
-                    dto.setClose(record.getFiyat());
-                    dto.setPrice(record.getFiyat());
-                    dto.setOpen(record.getFiyat());
-                    dto.setHigh(record.getFiyat());
-                    dto.setLow(record.getFiyat());
-                    dto.setVolume(0L);
-                    historyList.add(dto);
-                });
+                .map(this::toHistoricalPoint)
+                .toList();
 
         log.info("[TEFAS_FUND] {} icin {} gunluk fiyat gecmisi {} parcada cekildi ({} ms).",
-                fundCode, historyList.size(), chunk, (System.currentTimeMillis() - startTime));
-        return historyList;
+                fundCode, historyList.size(), chunks.size(), (System.currentTimeMillis() - startTime));
+        return new ArrayList<>(historyList);
+    }
+
+    /** İstenen dönemi ucun kabul ettiği aylık pencerelere böler, en yeniden eskiye. */
+    private List<LocalDate[]> monthlyChunks(LocalDate start, LocalDate end) {
+        List<LocalDate[]> chunks = new ArrayList<>();
+        LocalDate chunkEnd = end;
+        while (!chunkEnd.isBefore(start) && chunks.size() < MAX_HISTORY_CHUNKS) {
+            LocalDate chunkStart = chunkEnd.minusDays(29);
+            if (chunkStart.isBefore(start)) chunkStart = start;
+            chunks.add(new LocalDate[]{chunkStart, chunkEnd});
+            chunkEnd = chunkStart.minusDays(1);
+        }
+        return chunks;
+    }
+
+    /**
+     * Parçaları eşzamanlı ister. En yeni parça (grafiğin bugüne uzanan kısmı)
+     * tek başına ve önce isteniyor: hepsi birlikte gönderildiğinde hız sınırına
+     * takılan parça bu olabiliyor ve grafik bir ay geride bitiyordu.
+     */
+    private List<TefasFundRecord> fetchChunksInParallel(String fundCode, List<LocalDate[]> chunks) {
+        List<TefasFundRecord> collected = new ArrayList<>();
+        if (chunks.isEmpty()) return collected;
+
+        collected.addAll(requestChunk(fundCode, chunks.get(0)));
+
+        List<CompletableFuture<List<TefasFundRecord>>> futures = new ArrayList<>(chunks.size());
+        for (LocalDate[] window : chunks.subList(1, chunks.size())) {
+            futures.add(CompletableFuture.supplyAsync(() -> requestChunk(fundCode, window), executor));
+        }
+
+        for (CompletableFuture<List<TefasFundRecord>> future : futures) {
+            try {
+                collected.addAll(future.get(CHUNK_TIMEOUT_SEC, TimeUnit.SECONDS));
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                log.warn("[TEFAS_FUND] Gecmis cekimi kesildi ({}).", fundCode);
+                futures.forEach(f -> f.cancel(true));
+                break;
+            } catch (Exception e) {
+                log.warn("[TEFAS_FUND] Parca beklenirken hata ({}): {}", fundCode, e.getMessage());
+            }
+        }
+        return collected;
+    }
+
+    private HistoricalDataDto toHistoricalPoint(TefasFundRecord record) {
+        HistoricalDataDto dto = new HistoricalDataDto();
+        dto.setDate(record.getTarih());
+        dto.setTimestamp(record.getTarih().atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli());
+        // Fonun tek bir pay fiyatı vardır; mum grafiği için dört değer de aynı.
+        dto.setClose(record.getFiyat());
+        dto.setPrice(record.getFiyat());
+        dto.setOpen(record.getFiyat());
+        dto.setHigh(record.getFiyat());
+        dto.setLow(record.getFiyat());
+        dto.setVolume(0L);
+        return dto;
+    }
+
+    /**
+     * <b>Bütün</b> fonların son aylara ait fiyat geçmişini fon koduna göre
+     * gruplanmış olarak döndürür.
+     *
+     * <p>Neden tek tek değil de toptan: uç, fon kodu verilmediğinde aynı istek
+     * karşılığında piyasadaki her fonun o aralığını gönderiyor. Yani altı istekle
+     * tek bir fonun altı ayını da, iki bin fonun altı ayını da alabiliyoruz.
+     * Uç dakikada yalnızca birkaç isteğe izin verdiği için fon başına ayrı ayrı
+     * istemek bütçeyi ilk grafikte tüketiyor ve ikinci fonun grafiği boş
+     * kalıyordu; toptan çekip paylaşmak bu sorunu kökünden kaldırıyor.
+     */
+    public Map<String, List<HistoricalDataDto>> fetchAllFundHistories() {
+        // Kaynak bu ortamda sunulmuyorsa dis cagri hic yapilmaz.
+        if (dataSourcePolicy.useDemoData(DataSourceKeys.TEFAS)) return new LinkedHashMap<>();
+        dataSourcePolicy.check(DataSourceKeys.TEFAS);
+
+        long startTime = System.currentTimeMillis();
+        LocalDate today = LocalDate.now();
+        List<LocalDate[]> chunks = monthlyChunks(today.minusMonths(MAX_HISTORY_CHUNKS), today);
+
+        List<TefasFundRecord> collected = new ArrayList<>(fetchChunksInParallel(null, chunks));
+
+        Map<String, List<HistoricalDataDto>> byCode = new LinkedHashMap<>();
+        collected.stream()
+                .filter(record -> record != null && record.getTarih() != null && record.getFiyat() != null
+                        && record.getFonKodu() != null && !record.getFonKodu().isBlank())
+                .sorted(Comparator.comparing(TefasFundRecord::getTarih))
+                .forEach(record -> byCode
+                        .computeIfAbsent(record.getFonKodu().trim().toUpperCase(), key -> new ArrayList<>())
+                        .add(toHistoricalPoint(record)));
+
+        log.info("[TEFAS_FUND] {} fonun gecmisi {} parcada cekildi ({} ms).",
+                byCode.size(), chunks.size(), (System.currentTimeMillis() - startTime));
+        return byCode;
+    }
+
+    /**
+     * Tek bir aylık parçayı getirir. Uç hız sınırına takılırsa kısa bir bekleme
+     * sonrası bir kez daha denenir; sonuç yine alınamazsa boş liste döner ve
+     * grafik yalnızca o aralıkta seyrekleşir.
+     */
+    private List<TefasFundRecord> requestChunk(String fundCode, LocalDate[] window) {
+        try {
+            return requestRecords(fundCode, window[0], window[1]);
+        } catch (TefasRateLimitedException rateLimited) {
+            log.debug("[TEFAS_FUND] Hiz siniri ({} {} - {}), {} ms sonra tekrar deneniyor.",
+                    fundCode, window[0], window[1], RATE_LIMIT_RETRY_MS);
+            try {
+                Thread.sleep(RATE_LIMIT_RETRY_MS);
+                return requestRecords(fundCode, window[0], window[1]);
+            } catch (InterruptedException ie) {
+                Thread.currentThread().interrupt();
+                return new ArrayList<>();
+            } catch (Exception retryError) {
+                log.warn("[TEFAS_FUND] Parca yeniden denemede de alinamadi ({} {} - {}): {}",
+                        fundCode, window[0], window[1], retryError.getMessage());
+                return new ArrayList<>();
+            }
+        } catch (InterruptedException ie) {
+            Thread.currentThread().interrupt();
+            return new ArrayList<>();
+        } catch (Exception e) {
+            log.warn("[TEFAS_FUND] Parca alinamadi ({} {} - {}): {}", fundCode, window[0], window[1], e.getMessage());
+            return new ArrayList<>();
+        }
     }
 
     /** Tek istek: fon kodu null ise tüm fonlar, doluysa yalnızca o fon döner. */
@@ -297,15 +392,4 @@ public class TefasFundClient {
         };
     }
 
-    /** Bekleme kesilirse false döner ve çağıran döngüyü bırakır. */
-    private boolean pause(long millis) {
-        try {
-            Thread.sleep(millis);
-            return true;
-        } catch (InterruptedException ie) {
-            Thread.currentThread().interrupt();
-            log.warn("[TEFAS_FUND] Bekleme kesildi, gecmis cekimi yarida birakildi.");
-            return false;
-        }
-    }
 }

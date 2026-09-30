@@ -327,6 +327,11 @@ app:
     currency-rate-ms: ${APP_SYNC_CURRENCY_RATE_MS:3600000}
     stock-rate-ms: ${APP_SYNC_STOCK_RATE_MS:300000}
     fund-rate-ms: ${APP_SYNC_FUND_RATE_MS:3600000}
+    # Fon fiyat gecmisi butun fonlar icin toptan cekilir (yaklasik 30 MB, ~20 sn).
+    # Gunde iki kez yetiyor: fon pay fiyati gunde bir kez aciklaniyor.
+    fund-history-rate-ms: ${APP_SYNC_FUND_HISTORY_RATE_MS:43200000}
+    # Acilista once uygulamanin kendisi hazir olsun, isitma sonra baslasin.
+    fund-history-initial-delay-ms: ${APP_SYNC_FUND_HISTORY_INITIAL_DELAY_MS:15000}
     market-rate-ms: ${APP_SYNC_MARKET_RATE_MS:3600000}
     viop-rate-ms: ${APP_SYNC_VIOP_RATE_MS:300000}
     bist-index-rate-ms: ${APP_SYNC_BIST_INDEX_RATE_MS:86400000}
