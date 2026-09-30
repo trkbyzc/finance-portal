@@ -12,12 +12,15 @@ rule_files:
 
 scrape_configs:
   # (1) Backend doğrudan — Collector çökse bile JVM/HTTP/liveness metrikleri görünür.
-  #     Backend container DNS: app-backend:8081/api/v1/actuator/prometheus
-  #     (context-path /api/v1 olduğu için actuator da o prefix'in altında).
+  #     Adres host üzerinden verilir (compose'da extra_hosts ile eşlenir): backend'i
+  #     IDE'den çalıştırınca da, konteyner olarak çalıştırınca da aynı adres tutar,
+  #     çünkü konteyner 8081'i host'a açıyor. 'app-backend' yazılırsa IDE'den
+  #     çalıştırılan backend hiç toplanamaz ve panolar boş kalır.
+  #     (context-path /api/v1 olduğu için actuator da o prefix'in altında.)
   - job_name: 'finance-portal-backend'
     metrics_path: '/api/v1/actuator/prometheus'
     static_configs:
-      - targets: ['app-backend:8081']
+      - targets: ['host.docker.internal:8081']
         labels:
           application: 'finance-portal'
 

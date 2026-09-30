@@ -106,7 +106,9 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER_URI:http://localhost:8080/realms/finance-realm}
           # Backend container içinden JWK Set'ini doğrudan keycloak container'ından çekmek için
           # ayrı URI. Token `iss` claim'i issuer-uri ile match'lenir; JWK ayrı host'tan gelir.
-          # Lokal dev'de boş bırak (issuer-uri OIDC discovery yapar); docker'da env override eder.
+          # Boş bırakılamaz: Spring boş değeri de tanımlanmış sayar ve iki token çözücü
+          # üretip açılışta patlar. Yerel adres application-dev.yml içinde verilir;
+          # docker ve canlı env ile override eder.
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI:}
 
 # Keycloak Admin Client Konfigürasyonu

@@ -16,6 +16,18 @@ spring:
         # Statistics sayfaları için connection metrik'leri
         generate_statistics: false
 
+  # Keycloak JWK Set — YEREL geliştirme
+  # application.yaml bu değeri boş bırakıyordu. Spring boş bir değeri de
+  # "tanımlanmış" saydığı için hem JWK adresli hem issuer adresli token çözücü
+  # oluşuyor ve uygulama "expected single matching bean but found 2" hatasıyla
+  # hiç açılmıyordu. Yerelde Keycloak aynı makinede olduğundan adresi doğrudan
+  # yazıyoruz; docker ve canlı profilleri kendi adresini env ile veriyor.
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          jwk-set-uri: http://localhost:8080/realms/finance-realm/protocol/openid-connect/certs
+
 # Actuator dev'de TÜM endpoint'leri açsın — heapdump, threaddump, env, beans vs.
 # Production'da bunlar kapatılır (bkz. application-prod.yml).
 management:

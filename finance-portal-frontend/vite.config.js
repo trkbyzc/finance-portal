@@ -4,6 +4,17 @@ import react from '@vitejs/plugin-react'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Geliştirme sunucusu, canlıdaki nginx ile AYNI yol dağıtımını yapar:
+  // haber uçları ayrı servise (8082), geri kalan tüm API çağrıları backend'e (8081).
+  // Haberler backend'den çıkıp kendi servisine taşındığında yerel ortam bu
+  // dağıtım olmadan /api/v1/news için 404 alıyordu.
+  // Sıra önemli: Vite anahtarları yazıldığı sırayla dener, ilk eşleşen kazanır.
+  server: {
+    proxy: {
+      '/api/v1/news': { target: 'http://localhost:8082' },
+      '/api': { target: 'http://localhost:8081' },
+    },
+  },
   test: {
     globals: true,
     environment: 'jsdom',
