@@ -70,6 +70,21 @@ public class MarketChartService {
             if (!dataList.isEmpty() && maPeriod > 0) dataList = chartMapper.calculateMovingAverage(dataList, maPeriod);
 
             return dataList;
-        }, 5);
+        }, cacheMinutesFor(safeCategory));
+    }
+
+    /**
+     * Grafik sonuçlarının önbellekte kalma süresi. Varsayılan 5 dakika: fiyatlar
+     * gün içinde değişiyor, taze veri istiyoruz.
+     *
+     * <p>TEFAS fonları ayrı tutuluyor. Uç istek başına yalnızca 1 aylık aralık
+     * verdiği ve dakikada birkaç isteği geçince 429 döndürdüğü için uzun dönemli
+     * bir fon grafiği birden fazla istek demek; bunu 5 dakikada bir tekrarlamak
+     * hem yavaş hem de hız sınırına takılma sebebi. Fon fiyatı zaten günde bir
+     * kez açıklandığı için yarım gün boyunca önbellekten sunmak veriyi
+     * bayatlatmıyor.
+     */
+    private long cacheMinutesFor(String category) {
+        return "TR_FUND".equals(category) ? 720 : 5;
     }
 }

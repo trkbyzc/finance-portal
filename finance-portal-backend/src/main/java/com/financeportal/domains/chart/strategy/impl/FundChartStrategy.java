@@ -2,7 +2,6 @@ package com.financeportal.domains.chart.strategy.impl;
 
 import com.financeportal.domains.chart.strategy.ChartDataStrategy;
 import com.financeportal.domains.fund.client.TefasFundClient;
-import com.financeportal.domains.fund.service.FundService;
 import com.financeportal.model.dto.market.HistoricalDataDto;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -18,7 +17,6 @@ import java.util.List;
 public class FundChartStrategy implements ChartDataStrategy {
 
     private final TefasFundClient tefasFundClient;
-    private final FundService fundService;
 
     @Override
     public boolean supports(String category, String symbol) {
