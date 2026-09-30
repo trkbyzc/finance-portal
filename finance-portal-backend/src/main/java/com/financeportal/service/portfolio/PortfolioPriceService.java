@@ -84,7 +84,7 @@ public class PortfolioPriceService {
                 case FUND:
                     BigDecimal trFundPrice = extractPriceFromList(fundService.getTrFunds(), symbol);
                     if (trFundPrice.compareTo(BigDecimal.ZERO) > 0) return trFundPrice;
-                    // TR fonların aggregate listede price=0 gelir (Fintables yield endpoint'i NAV vermez).
+                    // TR fonların aggregate listede price=0 gelebilir; NAV fiyat geçmişinden okunur.
                     // Fallback: historical /barbar/udf/history (range=1y) → son geçerli NAV.
                     // Frontend usePortfolioPricing.js aynı pattern'i yapıyor; backend tarafında
                     // da yapmazsak Watchlist + Simulation ₺0.00 gösterir.
@@ -106,13 +106,14 @@ public class PortfolioPriceService {
     }
 
     /**
-     * TR fon son geçerli NAV'ı historical endpoint'inden çek.
-     * Dar pencerede ([]) dönen fonlar için range=1y zorunlu (memory/fund-price-gotcha).
+     * TR fon son geçerli NAV'ı fiyat geçmişi ucundan çekilir. Bir aylık pencere
+     * yeterli: TEFAS her işlem günü için kayıt döndürüyor, uzun aralık istemek
+     * ise ucun 1 ay sınırı yüzünden gereksiz yere istek üstüne istek demek olur.
      * Hata varsa 0 döner; çağıran kod kendi fallback'iyle devam eder.
      */
     private BigDecimal fetchLatestTrFundNav(String symbol) {
         try {
-            List<HistoricalDataDto> series = tefasFundClient.fetchFundHistory(symbol.trim(), "1y");
+            List<HistoricalDataDto> series = tefasFundClient.fetchFundHistory(symbol.trim(), "1mo");
             if (series == null || series.isEmpty()) return BigDecimal.ZERO;
             for (int i = series.size() - 1; i >= 0; i--) {
                 BigDecimal nav = series.get(i).getPrice();

@@ -34,7 +34,7 @@ class RuntimeInfoControllerTest {
     @DisplayName("Sentetik veri sunan kaynak yoksa demo modu kapalı — yerelde bant görünmez")
     void noDemoSourcesMeansDemoModeOff() {
         put("yahoo", true, false);
-        put("fintables", true, false);
+        put("tefas", true, false);
 
         Map<String, Object> body = controller.runtime();
 
@@ -46,7 +46,7 @@ class RuntimeInfoControllerTest {
     @DisplayName("Kapalı + demo-data açık kaynaklar listelenir ve demo modu açılır")
     void disabledWithDemoDataTurnsBannerOn() {
         put("yahoo", false, true);
-        put("fintables", false, true);
+        put("tefas", false, true);
         put("isyatirim", false, true);
 
         Map<String, Object> body = controller.runtime();
@@ -54,7 +54,7 @@ class RuntimeInfoControllerTest {
         assertThat(body.get("demoMode")).isEqualTo(true);
         assertThat(body.get("demoSources"))
                 .asInstanceOf(InstanceOfAssertFactories.list(String.class))
-                .containsExactly("fintables", "isyatirim", "yahoo");   // alfabetik
+                .containsExactly("isyatirim", "tefas", "yahoo");   // alfabetik
     }
 
     @Test

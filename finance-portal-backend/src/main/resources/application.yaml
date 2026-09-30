@@ -210,9 +210,10 @@ external-api:
     base-url: ${YAHOO_FINANCE_BASE_URL:https://query1.finance.yahoo.com/v8/finance/chart/}
   truncgil:
     url: ${TRUNCGIL_URL:https://finans.truncgil.com/v3/today.json}
-  fintables:
-    api-url: ${FINTABLES_API_URL:https://api.fintables.com}
-    markets-url: ${FINTABLES_MARKETS_URL:https://markets.fintables.com}
+  tefas:
+    api-url: ${TEFAS_API_URL:https://www.tefas.gov.tr}
+  tradingview:
+    scanner-url: ${TRADINGVIEW_SCANNER_URL:https://scanner.tradingview.com/turkey/scan}
   hesapkurdu:
     url: ${HESAPKURDU_URL:https://apigw.hesapkurdu.com/v1/forex/fx/getExchangeRates}
   feargreed:
@@ -254,7 +255,8 @@ data-sources:
     hesapkurdu:       { enabled: true }   # mevduat oranları · dahili API gateway
 
     # --- Kazıma ---
-    fintables:        { enabled: true }   # BİST hisseleri + TEFAS fonları · ücretli ürün
+    tefas:            { enabled: true }   # TEFAS fonları · resmî platform (tefas.gov.tr)
+    tradingview-scanner: { enabled: true } # BİST hisse listesi · TradingView tarayıcı ucu
     isyatirim:        { enabled: true }   # temel veri, BİST endeksi, VİOP
     ipo-scraper:      { enabled: true }   # halka arz takvimi
     investing-calendar: { enabled: true } # ekonomik takvim · TradingView ham feed'i

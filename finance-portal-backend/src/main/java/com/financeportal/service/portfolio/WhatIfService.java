@@ -27,7 +27,7 @@ import java.util.concurrent.TimeUnit;
  * <p>
  * Mantık {@link SimulationService#compute} ile DRY — her asset için paralel olarak compute'u çağırır,
  * series'leri server-side ~300 nokta'ya downsample edip merge eder. 8sn asset bazlı timeout var:
- * Fintables / EVDS / Yahoo'dan biri yavaşsa hepsini bekletmesin.
+ * TEFAS / EVDS / Yahoo'dan biri yavaşsa hepsini bekletmesin.
  */
 @Service
 @RequiredArgsConstructor

@@ -31,7 +31,7 @@ import java.util.Map;
  *     yahoo:
  *       enabled: false
  *       note: "Resmî olmayan uç; şartları yeniden dağıtıma izin vermiyor."
- *     fintables:
+ *     tefas:
  *       enabled: true
  *       requires-auth: true
  * </pre>

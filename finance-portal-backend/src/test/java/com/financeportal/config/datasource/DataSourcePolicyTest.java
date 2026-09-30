@@ -75,11 +75,11 @@ class DataSourcePolicyTest {
     @Test
     @DisplayName("requires-auth=true + anonim istek → REQUIRES_AUTH")
     void authRequiredRejectsAnonymous() {
-        put("fintables", true, true);
+        put("tefas", true, true);
         loginAnonymous();
 
-        assertThat(policy.isAvailable("fintables")).isFalse();
-        assertThatThrownBy(() -> policy.check("fintables"))
+        assertThat(policy.isAvailable("tefas")).isFalse();
+        assertThatThrownBy(() -> policy.check("tefas"))
                 .isInstanceOf(DataSourceUnavailableException.class)
                 .satisfies(ex -> assertThat(((DataSourceUnavailableException) ex).getReason())
                         .isEqualTo(DataSourceUnavailableException.Reason.REQUIRES_AUTH));
@@ -88,11 +88,11 @@ class DataSourcePolicyTest {
     @Test
     @DisplayName("requires-auth=true + giriş yapmış kullanıcı → geçer")
     void authRequiredAllowsAuthenticated() {
-        put("fintables", true, true);
+        put("tefas", true, true);
         loginAs("trkbyzc");
 
-        assertThat(policy.isAvailable("fintables")).isTrue();
-        assertThatCode(() -> policy.check("fintables")).doesNotThrowAnyException();
+        assertThat(policy.isAvailable("tefas")).isTrue();
+        assertThatCode(() -> policy.check("tefas")).doesNotThrowAnyException();
     }
 
     @Test
@@ -114,9 +114,9 @@ class DataSourcePolicyTest {
         DataSourceProperties.Policy p = new DataSourceProperties.Policy();
         p.setEnabled(false);
         p.setNote("Ücretli abonelik ürünü; canlı demoda sunulmuyor.");
-        properties.getPolicies().put("fintables", p);
+        properties.getPolicies().put("tefas", p);
 
-        assertThatThrownBy(() -> policy.check("fintables"))
+        assertThatThrownBy(() -> policy.check("tefas"))
                 .satisfies(ex -> assertThat(((DataSourceUnavailableException) ex).getNote())
                         .isEqualTo("Ücretli abonelik ürünü; canlı demoda sunulmuyor."));
     }

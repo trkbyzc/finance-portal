@@ -29,7 +29,7 @@ public class DataSourceUnavailableResponse {
     /** Her zaman {@link #CODE} — arayüz bu değere bakarak bilgi kartına yönlenir. */
     private String code;
 
-    /** Kaynak anahtarı (ör. {@code yahoo}, {@code fintables}). */
+    /** Kaynak anahtarı (ör. {@code yahoo}, {@code tefas}). */
     private String source;
 
     /** {@code DISABLED} veya {@code REQUIRES_AUTH}. */

@@ -1,30 +1,40 @@
 package com.financeportal.domains.stock.client;
 
-import com.financeportal.domains.stock.dto.StockDto;
-import com.financeportal.domains.stock.service.BistIndexService;
-import com.financeportal.model.dto.fintables.FintablesChartResponse;
-import com.financeportal.model.dto.market.HistoricalDataDto;
-import com.financeportal.demo.DemoMarketData;
+import com.financeportal.client.yahoo.YahooChartClient;
 import com.financeportal.config.datasource.DataSourceKeys;
 import com.financeportal.config.datasource.DataSourcePolicy;
+import com.financeportal.demo.DemoMarketData;
+import com.financeportal.domains.stock.dto.StockDto;
+import com.financeportal.domains.stock.service.BistIndexService;
+import com.financeportal.model.dto.market.HistoricalDataDto;
+import com.financeportal.model.dto.tradingview.TradingViewScanResponse;
+import com.financeportal.model.dto.tradingview.TradingViewScanRow;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.stereotype.Component;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
-import java.time.Instant;
-import java.time.ZoneId;
+import java.math.RoundingMode;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+/**
+ * BIST hisselerinin anlık fiyat listesini TradingView tarayıcı ucundan çeker.
+ *
+ * <p>Uç tek istekte borsanın tamamını döndürdüğü için hisse başına çağrı yapmaya
+ * gerek kalmıyor. Endeks fiyat geçmişi ise Yahoo uçlarından okunur; onun için
+ * projede zaten kullanılan {@link YahooChartClient} devreye girer.
+ */
 @Component
 @RequiredArgsConstructor
 @Slf4j
@@ -35,22 +45,39 @@ public class BistStockClient {
     private final DemoMarketData demoMarketData;
     private final BistIndexService bistIndexService;
     private final TradingViewLogoClient logoClient;
+    private final YahooChartClient yahooChartClient;
 
-    @Value("${external-api.fintables.markets-url}")
-    private String fintablesMarketsUrl = "https://markets.fintables.com";
+    @Value("${external-api.tradingview.scanner-url}")
+    private String tradingViewScannerUrl;
+
+    /**
+     * Uçtan istenen kolonlar. Yanıtta alan adı GELMEZ, değerler bu sırayla
+     * dizilir; o yüzden aşağıdaki indeksler bu listeye bağlıdır.
+     */
+    private static final List<String> COLUMNS = List.of("name", "close", "change", "volume", "description");
+    private static final int COL_NAME = 0;
+    private static final int COL_CLOSE = 1;
+    private static final int COL_CHANGE = 2;
+    private static final int COL_VOLUME = 3;
+    private static final int COL_DESCRIPTION = 4;
+
+    /** BIST'te yaklaşık 630 hisse işlem görüyor; üst sınırı geniş tutuyoruz. */
+    private static final int MAX_ROWS = 1500;
 
     private HttpHeaders getHeaders() {
         HttpHeaders headers = new HttpHeaders();
-        headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64)");
-        headers.set("Referer", "https://fintables.com/");
+        headers.setContentType(MediaType.APPLICATION_JSON);
+        headers.set("Accept", "application/json");
+        headers.set("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36");
+        headers.set("Referer", "https://tr.tradingview.com/");
         return headers;
     }
 
     public List<StockDto> fetchTurkishStocks() {
         // Kaynak bu ortamda sunulmuyorsa dis cagri hic yapilmaz.
         // Canli demoda bu saglayiciya istek atilmaz; yerine uretilmis veri doner.
-        if (dataSourcePolicy.useDemoData(DataSourceKeys.FINTABLES)) return demoMarketData.turkishStocks();
-        dataSourcePolicy.check(DataSourceKeys.FINTABLES);
+        if (dataSourcePolicy.useDemoData(DataSourceKeys.TRADINGVIEW_SCANNER)) return demoMarketData.turkishStocks();
+        dataSourcePolicy.check(DataSourceKeys.TRADINGVIEW_SCANNER);
 
         long startTime = System.currentTimeMillis();
         List<StockDto> stocks = new ArrayList<>();
@@ -59,114 +86,103 @@ public class BistStockClient {
         Set<String> bist100 = bistIndexService.getBist100();
 
         try {
-            String url = fintablesMarketsUrl + "/barbar/server/query?fields=C,CP,V&type=equity";
-            HttpEntity<String> entity = new HttpEntity<>(getHeaders());
-            ResponseEntity<Map<String, Object>> response = restTemplate.exchange(
-                    url, HttpMethod.GET, entity,
-                    new org.springframework.core.ParameterizedTypeReference<Map<String, Object>>() {});
+            HttpEntity<Map<String, Object>> entity = new HttpEntity<>(buildRequest(), getHeaders());
+            ResponseEntity<TradingViewScanResponse> response =
+                    restTemplate.exchange(tradingViewScannerUrl, HttpMethod.POST, entity, TradingViewScanResponse.class);
 
-            if (response.getBody() != null && response.getBody().get("results") != null) {
-                Map<String, List<Map<String, Object>>> results = (Map<String, List<Map<String, Object>>>) response.getBody().get("results");
-
-                for (Map.Entry<String, List<Map<String, Object>>> entry : results.entrySet()) {
-                    String symbol = entry.getKey();
-                    List<Map<String, Object>> values = entry.getValue();
-
-                    if (values != null && values.size() >= 3) {
-                        Object priceObj = values.get(0).get("v");
-                        // close null ise (kapalı seans / Fintables veri yok) atla — StockService last-good cache'e düşer.
-                        boolean validPrice = priceObj instanceof Number
-                                && new BigDecimal(priceObj.toString()).compareTo(BigDecimal.ZERO) > 0;
-                        if (!validPrice) continue;
-                        BigDecimal price = new BigDecimal(priceObj.toString());
-
-                        StockDto dto = new StockDto();
-                        dto.setSymbol(symbol + ".IS");
-                        dto.setYahooSymbol(symbol + ".IS");
-                        dto.setName(symbol);
-                        dto.setImage(logoClient.bistLogo(symbol));
-                        dto.setAssetType("HİSSE SENEDİ");
-                        dto.setAssetCategory("STOCK");
-                        dto.setChartType("CANDLE");
-
-                        // BIST30 ⊂ BIST50 ⊂ BIST100 üst-küme garantisi her endeks tam üyelik döndüğü için.
-                        dto.setInBist30(bist30.contains(symbol));
-                        dto.setInBist50(bist50.contains(symbol));
-                        dto.setInBist100(bist100.contains(symbol));
-
-                        dto.setPrice(price);
-                        Object changeObj = values.get(1).get("v");
-                        dto.setChangePercent(changeObj instanceof Number ? new BigDecimal(changeObj.toString()) : BigDecimal.ZERO);
-                        Object volObj = values.get(2).get("v");
-                        dto.setVolume(volObj instanceof Number ? ((Number) volObj).longValue() : 0L);
-
-                        stocks.add(dto);
-                    }
-                }
-                log.info("[BIST_STOCK] Fetched {} Turkish stocks in {} ms.", stocks.size(), (System.currentTimeMillis() - startTime));
+            TradingViewScanResponse payload = response.getBody();
+            if (payload == null || payload.getData() == null) {
+                log.warn("[BIST_STOCK] Tarayici ucu bos yanit dondu; StockService son bilinen cache'e dusecek.");
+                return stocks;
             }
+
+            for (TradingViewScanRow row : payload.getData()) {
+                List<Object> values = row != null ? row.getD() : null;
+                if (values == null || values.size() <= COL_DESCRIPTION) continue;
+
+                String symbol = asText(values.get(COL_NAME));
+                BigDecimal price = asDecimal(values.get(COL_CLOSE));
+                // Fiyatı olmayan satır (seans öncesi / işlem görmeyen sıra) atlanır,
+                // böylece StockService son bilinen fiyatı korur.
+                if (symbol == null || price == null || price.compareTo(BigDecimal.ZERO) <= 0) continue;
+
+                String description = asText(values.get(COL_DESCRIPTION));
+
+                StockDto dto = new StockDto();
+                dto.setSymbol(symbol + ".IS");
+                dto.setYahooSymbol(symbol + ".IS");
+                dto.setName(description != null && !description.isBlank() ? description : symbol);
+                dto.setImage(logoClient.bistLogo(symbol));
+                dto.setAssetType("HİSSE SENEDİ");
+                dto.setAssetCategory("STOCK");
+                dto.setChartType("CANDLE");
+
+                // BIST30 alt kümesi BIST50, o da BIST100 içindedir; her endeks tam
+                // üyelik döndürdüğü için üyelikleri ayrı ayrı işaretliyoruz.
+                dto.setInBist30(bist30.contains(symbol));
+                dto.setInBist50(bist50.contains(symbol));
+                dto.setInBist100(bist100.contains(symbol));
+
+                dto.setPrice(price.setScale(2, RoundingMode.HALF_UP));
+                BigDecimal change = asDecimal(values.get(COL_CHANGE));
+                dto.setChangePercent(change != null ? change.setScale(2, RoundingMode.HALF_UP) : BigDecimal.ZERO);
+                BigDecimal volume = asDecimal(values.get(COL_VOLUME));
+                dto.setVolume(volume != null ? volume.longValue() : 0L);
+
+                stocks.add(dto);
+            }
+
+            log.info("[BIST_STOCK] Fetched {} Turkish stocks in {} ms.", stocks.size(), (System.currentTimeMillis() - startTime));
         } catch (Exception e) {
             log.error("[BIST_STOCK] Failed to fetch Turkish stocks: {}", e.getMessage());
         }
         return stocks;
     }
 
+    /**
+     * BIST endekslerinin fiyat geçmişi. Yahoo bu endeksleri {@code XU100.IS}
+     * biçiminde yayımlıyor, bu yüzden sembole borsa soneki eklenerek geçilir.
+     */
     public List<HistoricalDataDto> fetchIndexHistory(String symbol, String range) {
-        // Kaynak bu ortamda sunulmuyorsa dis cagri hic yapilmaz.
-        // Canli demoda bu saglayiciya istek atilmaz; yerine uretilmis veri doner.
-        if (dataSourcePolicy.useDemoData(DataSourceKeys.FINTABLES)) return demoMarketData.history(symbol, range);
-        dataSourcePolicy.check(DataSourceKeys.FINTABLES);
+        if (symbol == null || symbol.isBlank()) return new ArrayList<>();
 
-        List<HistoricalDataDto> historyList = new ArrayList<>();
-        try {
-            long to = Instant.now().getEpochSecond();
-            long from; String resolution;
-            String safeRange = (range != null) ? range.toLowerCase() : "1mo";
+        String yahooSymbol = symbol.trim().toUpperCase();
+        if (!yahooSymbol.endsWith(".IS")) yahooSymbol = yahooSymbol + ".IS";
 
-            switch (safeRange) {
-                case "1d": from = Instant.now().minus(2, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "5"; break;
-                case "5d": from = Instant.now().minus(7, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "60"; break;
-                case "1mo": from = Instant.now().minus(30, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-                case "3mo": from = Instant.now().minus(90, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-                case "6mo": from = Instant.now().minus(180, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-                case "ytd":
-                    java.time.LocalDate now = java.time.LocalDate.now();
-                    from = java.time.LocalDate.of(now.getYear(), 1, 1).atStartOfDay(java.time.ZoneOffset.UTC).toEpochSecond();
-                    resolution = "D";
-                    break;
-                case "1y": from = Instant.now().minus(365, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-                case "5y": from = Instant.now().minus(5L * 365, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-                default: from = Instant.now().minus(20L * 365, java.time.temporal.ChronoUnit.DAYS).getEpochSecond(); resolution = "D"; break;
-            }
+        // Kaynak politikası ve demo veri kontrolü Yahoo istemcisinin içinde yapılıyor.
+        return yahooChartClient.fetchChartHistory(yahooSymbol, range, "1d", null, null);
+    }
 
-            String url = fintablesMarketsUrl + String.format("/barbar/udf/history?symbol=%s&resolution=%s&from=%d&to=%d", symbol, resolution, from, to);
-            HttpEntity<String> entity = new HttpEntity<>(getHeaders());
-            ResponseEntity<FintablesChartResponse> response = restTemplate.exchange(url, HttpMethod.GET, entity, FintablesChartResponse.class);
+    /** Türkiye pazarındaki hisseleri piyasa değerine göre sıralayıp isteyen gövde. */
+    private Map<String, Object> buildRequest() {
+        Map<String, Object> typeFilter = new LinkedHashMap<>();
+        typeFilter.put("left", "type");
+        typeFilter.put("operation", "equal");
+        typeFilter.put("right", "stock");
 
-            if (response.getBody() != null && "ok".equals(response.getBody().getS()) && response.getBody().getT() != null) {
-                List<Long> times = response.getBody().getT();
-                List<BigDecimal> closes = response.getBody().getC();
-                List<BigDecimal> opens = response.getBody().getO();
-                List<BigDecimal> highs = response.getBody().getH();
-                List<BigDecimal> lows = response.getBody().getL();
-                List<Long> volumes = response.getBody().getV();
+        Map<String, Object> sort = new LinkedHashMap<>();
+        sort.put("sortBy", "market_cap_basic");
+        sort.put("sortOrder", "desc");
 
-                for (int i = 0; i < times.size(); i++) {
-                    HistoricalDataDto dto = new HistoricalDataDto();
-                    dto.setTimestamp(times.get(i) * 1000);
-                    dto.setDate(Instant.ofEpochMilli(dto.getTimestamp()).atZone(ZoneId.systemDefault()).toLocalDate());
-                    dto.setClose(closes != null && i < closes.size() ? closes.get(i) : BigDecimal.ZERO);
-                    dto.setPrice(dto.getClose());
-                    dto.setOpen(opens != null && i < opens.size() ? opens.get(i) : dto.getClose());
-                    dto.setHigh(highs != null && i < highs.size() ? highs.get(i) : dto.getClose());
-                    dto.setLow(lows != null && i < lows.size() ? lows.get(i) : dto.getClose());
-                    dto.setVolume(volumes != null && i < volumes.size() && volumes.get(i) != null ? volumes.get(i) : 0L);
-                    historyList.add(dto);
-                }
-            }
-        } catch (Exception e) {
-            log.error("[BIST_INDEX_CHART] Failed to fetch history for {}: {}", symbol, e.getMessage());
-        }
-        return historyList;
+        Map<String, Object> body = new LinkedHashMap<>();
+        body.put("filter", List.of(typeFilter));
+        body.put("options", Map.of("lang", "tr"));
+        body.put("markets", List.of("turkey"));
+        body.put("symbols", Map.of("query", Map.of("types", List.of())));
+        body.put("columns", COLUMNS);
+        body.put("sort", sort);
+        body.put("range", List.of(0, MAX_ROWS));
+        return body;
+    }
+
+    private String asText(Object value) {
+        if (value == null) return null;
+        String text = value.toString().trim();
+        return text.isEmpty() ? null : text;
+    }
+
+    private BigDecimal asDecimal(Object value) {
+        if (!(value instanceof Number number)) return null;
+        return new BigDecimal(number.toString());
     }
 }

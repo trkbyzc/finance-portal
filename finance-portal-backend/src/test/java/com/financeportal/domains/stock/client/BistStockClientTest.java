@@ -1,245 +1,231 @@
 package com.financeportal.domains.stock.client;
 
+import com.financeportal.client.yahoo.YahooChartClient;
 import com.financeportal.config.datasource.DataSourcePolicy;
+import com.financeportal.demo.DemoMarketData;
 import com.financeportal.domains.stock.dto.StockDto;
 import com.financeportal.domains.stock.service.BistIndexService;
-import com.financeportal.model.dto.fintables.FintablesChartResponse;
 import com.financeportal.model.dto.market.HistoricalDataDto;
+import com.financeportal.model.dto.tradingview.TradingViewScanResponse;
+import com.financeportal.model.dto.tradingview.TradingViewScanRow;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.web.client.RestTemplate;
 
 import java.math.BigDecimal;
-import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
 @MockitoSettings(strictness = Strictness.LENIENT)
-@SuppressWarnings("unchecked")
 class BistStockClientTest {
 
     // Politika kontrolu istemci girisinde calisir; birim testinde kaynak
     // acik kabul edilir (mock check() bos gecer).
     @Mock private DataSourcePolicy dataSourcePolicy;
     @Mock private RestTemplate restTemplate;
+    @Mock private DemoMarketData demoMarketData;
     @Mock private BistIndexService bistIndexService;
     @Mock private TradingViewLogoClient logoClient;
+    @Mock private YahooChartClient yahooChartClient;
 
     @InjectMocks private BistStockClient client;
 
     @BeforeEach
     void setUp() {
+        // Uc adresi application.yaml'dan @Value ile geliyor; birim testinde Spring
+        // devrede olmadigi icin elle veriyoruz, yoksa alan null kalir.
+        ReflectionTestUtils.setField(client, "tradingViewScannerUrl", "https://scanner.example/turkey/scan");
         when(bistIndexService.getBist30()).thenReturn(Set.of("AKBNK", "GARAN"));
         when(bistIndexService.getBist50()).thenReturn(Set.of("AKBNK", "GARAN", "VAKBN"));
         when(bistIndexService.getBist100()).thenReturn(Set.of("AKBNK", "GARAN", "VAKBN", "TUPRS"));
+    }
+
+    /** Kolon sirasi istemcinin istedigi sira ile ayni: name, close, change, volume, description. */
+    private TradingViewScanResponse responseWith(List<Object> values) {
+        TradingViewScanRow row = new TradingViewScanRow();
+        row.setS("BIST:" + (values.isEmpty() ? "?" : values.get(0)));
+        row.setD(values);
+
+        TradingViewScanResponse response = new TradingViewScanResponse();
+        response.setTotalCount(1);
+        response.setData(List.of(row));
+        return response;
+    }
+
+    private void stubScanner(TradingViewScanResponse response) {
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class),
+                eq(TradingViewScanResponse.class))).thenReturn(ResponseEntity.ok(response));
     }
 
     // -------- fetchTurkishStocks --------
 
     @Test
     void fetchTurkishStocks_validResponse_returnsParsedStocks() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
-        results.put("AKBNK", List.of(
-                Map.of("v", 50.0),
-                Map.of("v", 2.5),
-                Map.of("v", 1000000L)));
-        body.put("results", results);
-
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
+        stubScanner(responseWith(Arrays.asList("AKBNK", 50.0, 2.5, 1000000L, "AKBANK T.A.S.")));
 
         List<StockDto> result = client.fetchTurkishStocks();
 
         assertEquals(1, result.size());
-        StockDto s = result.get(0);
-        assertEquals("AKBNK.IS", s.getSymbol());
-        assertEquals("AKBNK", s.getName());
-        assertEquals("HİSSE SENEDİ", s.getAssetType());
-        assertEquals("STOCK", s.getAssetCategory());
-        assertEquals(0, new BigDecimal("50.0").compareTo(s.getPrice()));
-        assertEquals(1000000L, s.getVolume());
-        // BIST30 üyesi
-        assertTrue(s.isInBist30());
-        assertTrue(s.isInBist50());
-        assertTrue(s.isInBist100());
+        StockDto stock = result.get(0);
+        assertEquals("AKBNK.IS", stock.getSymbol());
+        assertEquals("AKBNK.IS", stock.getYahooSymbol());
+        assertEquals("AKBANK T.A.S.", stock.getName());
+        assertEquals("HİSSE SENEDİ", stock.getAssetType());
+        assertEquals("STOCK", stock.getAssetCategory());
+        assertEquals(0, new BigDecimal("50.00").compareTo(stock.getPrice()));
+        assertEquals(0, new BigDecimal("2.50").compareTo(stock.getChangePercent()));
+        assertEquals(1000000L, stock.getVolume());
+        assertTrue(stock.isInBist30());
+        assertTrue(stock.isInBist50());
+        assertTrue(stock.isInBist100());
     }
 
     @Test
-    void fetchTurkishStocks_nonNumberPrice_skipsStock() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
-        Map<String, Object> nullPriceEntry = new LinkedHashMap<>();
-        nullPriceEntry.put("v", null);
-        results.put("X", List.of(nullPriceEntry, Map.of("v", 0.0), Map.of("v", 0L)));
-        body.put("results", results);
+    void fetchTurkishStocks_blankDescription_fallsBackToSymbol() {
+        stubScanner(responseWith(Arrays.asList("AKBNK", 50.0, 1.0, 10L, "  ")));
 
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
+        assertEquals("AKBNK", client.fetchTurkishStocks().get(0).getName());
+    }
+
+    @Test
+    void fetchTurkishStocks_nullPrice_skipsStock() {
+        stubScanner(responseWith(Arrays.asList("X", null, 1.0, 10L, "X A.S.")));
 
         assertTrue(client.fetchTurkishStocks().isEmpty());
     }
 
     @Test
-    void fetchTurkishStocks_zeroPrice_skips() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
-        results.put("X", List.of(Map.of("v", 0.0), Map.of("v", 0.0), Map.of("v", 0L)));
-        body.put("results", results);
-
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
+    void fetchTurkishStocks_zeroPrice_skipsStock() {
+        stubScanner(responseWith(Arrays.asList("X", 0.0, 0.0, 0L, "X A.S.")));
 
         assertTrue(client.fetchTurkishStocks().isEmpty());
     }
 
     @Test
-    void fetchTurkishStocks_apiThrows_returnsEmpty() {
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenThrow(new RuntimeException("503"));
+    void fetchTurkishStocks_missingColumns_skipsStock() {
+        // Istenen 5 kolondan azi gelirse satir guvenilmezdir, atlanir.
+        stubScanner(responseWith(Arrays.asList("X", 50.0)));
+
+        assertTrue(client.fetchTurkishStocks().isEmpty());
+    }
+
+    @Test
+    void fetchTurkishStocks_missingChangeAndVolume_defaultsToZero() {
+        stubScanner(responseWith(Arrays.asList("TUPRS", 100.0, null, null, "TUPRAS A.S.")));
+
+        StockDto stock = client.fetchTurkishStocks().get(0);
+        assertEquals(0, BigDecimal.ZERO.compareTo(stock.getChangePercent()));
+        assertEquals(0L, stock.getVolume());
+    }
+
+    @Test
+    void fetchTurkishStocks_nonBist30Stock_marksOnlyBist100() {
+        stubScanner(responseWith(Arrays.asList("TUPRS", 100.0, 1.0, 500L, "TUPRAS A.S.")));
+
+        StockDto stock = client.fetchTurkishStocks().get(0);
+        assertFalse(stock.isInBist30());
+        assertFalse(stock.isInBist50());
+        assertTrue(stock.isInBist100());
+    }
+
+    @Test
+    void fetchTurkishStocks_emptyData_returnsEmpty() {
+        TradingViewScanResponse response = new TradingViewScanResponse();
+        response.setData(List.of());
+        stubScanner(response);
 
         assertTrue(client.fetchTurkishStocks().isEmpty());
     }
 
     @Test
     void fetchTurkishStocks_nullBody_returnsEmpty() {
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok().build());
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class),
+                eq(TradingViewScanResponse.class))).thenReturn(ResponseEntity.ok().build());
 
         assertTrue(client.fetchTurkishStocks().isEmpty());
     }
 
     @Test
-    void fetchTurkishStocks_noResultsField_returnsEmpty() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
+    void fetchTurkishStocks_apiThrows_returnsEmpty() {
+        when(restTemplate.exchange(anyString(), eq(HttpMethod.POST), any(HttpEntity.class),
+                eq(TradingViewScanResponse.class))).thenThrow(new RuntimeException("503"));
 
         assertTrue(client.fetchTurkishStocks().isEmpty());
     }
 
     @Test
-    void fetchTurkishStocks_lessThan3Values_skips() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
-        results.put("X", List.of(Map.of("v", 50.0))); // sadece 1 değer var, 3 lazım
-        body.put("results", results);
+    void fetchTurkishStocks_sourceClosed_returnsDemoData() {
+        when(dataSourcePolicy.useDemoData(anyString())).thenReturn(true);
+        when(demoMarketData.turkishStocks()).thenReturn(List.of(new StockDto()));
 
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
-
-        assertTrue(client.fetchTurkishStocks().isEmpty());
-    }
-
-    @Test
-    void fetchTurkishStocks_nonBist30Stock_inBist30False() {
-        Map<String, Object> body = new LinkedHashMap<>();
-        Map<String, List<Map<String, Object>>> results = new LinkedHashMap<>();
-        results.put("TUPRS", List.of(Map.of("v", 100.0), Map.of("v", 1.0), Map.of("v", 500L)));
-        body.put("results", results);
-
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                any(ParameterizedTypeReference.class))).thenReturn(ResponseEntity.ok(body));
-
-        List<StockDto> result = client.fetchTurkishStocks();
-        StockDto s = result.get(0);
-        // TUPRS sadece BIST100'de var (test setup)
-        assertFalse(s.isInBist30());
-        assertFalse(s.isInBist50());
-        assertTrue(s.isInBist100());
+        assertEquals(1, client.fetchTurkishStocks().size());
     }
 
     // -------- fetchIndexHistory --------
 
     @Test
-    void fetchIndexHistory_validResponse_returnsParsedBars() {
-        FintablesChartResponse resp = new FintablesChartResponse();
-        resp.setS("ok");
-        resp.setT(List.of(1700000000L, 1700086400L));
-        resp.setC(List.of(new BigDecimal("100"), new BigDecimal("110")));
-        resp.setO(List.of(new BigDecimal("99"), new BigDecimal("105")));
-        resp.setH(List.of(new BigDecimal("102"), new BigDecimal("112")));
-        resp.setL(List.of(new BigDecimal("98"), new BigDecimal("104")));
-        resp.setV(List.of(1000L, 2000L));
+    void fetchIndexHistory_addsExchangeSuffixBeforeCallingYahoo() {
+        when(yahooChartClient.fetchChartHistory(anyString(), anyString(), anyString(), isNull(), isNull()))
+                .thenReturn(List.of(new HistoricalDataDto()));
 
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenReturn(ResponseEntity.ok(resp));
+        List<HistoricalDataDto> result = client.fetchIndexHistory("xu100", "1y");
 
-        List<HistoricalDataDto> result = client.fetchIndexHistory("XU100", "1y");
-
-        assertEquals(2, result.size());
-        HistoricalDataDto bar0 = result.get(0);
-        assertEquals(new BigDecimal("100"), bar0.getClose());
-        assertEquals(new BigDecimal("99"), bar0.getOpen());
-        assertEquals(1000L, bar0.getVolume());
+        ArgumentCaptor<String> symbolCaptor = ArgumentCaptor.forClass(String.class);
+        org.mockito.Mockito.verify(yahooChartClient)
+                .fetchChartHistory(symbolCaptor.capture(), eq("1y"), eq("1d"), isNull(), isNull());
+        assertEquals("XU100.IS", symbolCaptor.getValue());
+        assertEquals(1, result.size());
     }
 
     @Test
-    void fetchIndexHistory_responseNotOk_returnsEmpty() {
-        FintablesChartResponse resp = new FintablesChartResponse();
-        resp.setS("error");
+    void fetchIndexHistory_symbolAlreadySuffixed_isNotDoubled() {
+        when(yahooChartClient.fetchChartHistory(anyString(), anyString(), anyString(), isNull(), isNull()))
+                .thenReturn(List.of());
 
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenReturn(ResponseEntity.ok(resp));
+        client.fetchIndexHistory("XU030.IS", "1mo");
 
-        assertTrue(client.fetchIndexHistory("XU100", "1y").isEmpty());
+        org.mockito.Mockito.verify(yahooChartClient)
+                .fetchChartHistory(eq("XU030.IS"), eq("1mo"), eq("1d"), isNull(), isNull());
     }
 
     @Test
-    void fetchIndexHistory_nullBody_returnsEmpty() {
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenReturn(ResponseEntity.ok().build());
+    void fetchIndexHistory_blankSymbol_returnsEmptyWithoutCallingYahoo() {
+        assertTrue(client.fetchIndexHistory("  ", "1y").isEmpty());
+        assertTrue(client.fetchIndexHistory(null, "1y").isEmpty());
 
-        assertTrue(client.fetchIndexHistory("XU100", "1y").isEmpty());
+        org.mockito.Mockito.verifyNoInteractions(yahooChartClient);
     }
 
     @Test
-    void fetchIndexHistory_apiThrows_returnsEmpty() {
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenThrow(new RuntimeException("503"));
-
-        assertTrue(client.fetchIndexHistory("XU100", "1y").isEmpty());
-    }
-
-    @Test
-    void fetchIndexHistory_variousRanges_buildsCorrectUrl() {
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenReturn(ResponseEntity.ok().build());
+    void fetchIndexHistory_variousRanges_alwaysReturnsList() {
+        when(yahooChartClient.fetchChartHistory(anyString(), any(), anyString(), isNull(), isNull()))
+                .thenReturn(List.of());
 
         for (String range : new String[]{"1d", "5d", "1mo", "3mo", "6mo", "ytd", "1y", "5y", "max", null}) {
             assertNotNull(client.fetchIndexHistory("XU100", range));
         }
-    }
-
-    @Test
-    void fetchIndexHistory_nullCloses_usesZero() {
-        FintablesChartResponse resp = new FintablesChartResponse();
-        resp.setS("ok");
-        resp.setT(List.of(1700000000L));
-        // closes null
-
-        when(restTemplate.exchange(anyString(), eq(HttpMethod.GET), any(HttpEntity.class),
-                eq(FintablesChartResponse.class))).thenReturn(ResponseEntity.ok(resp));
-
-        List<HistoricalDataDto> result = client.fetchIndexHistory("XU100", "1y");
-        assertEquals(BigDecimal.ZERO, result.get(0).getClose());
     }
 }

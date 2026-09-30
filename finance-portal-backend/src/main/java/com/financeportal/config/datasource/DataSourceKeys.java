@@ -54,8 +54,17 @@ public final class DataSourceKeys {
 
     // --- Kazıma (scraping) ---
 
-    /** Fintables — BİST hisseleri ve TEFAS fonları. <b>Ücretli abonelik ürünü.</b> */
-    public static final String FINTABLES = "fintables";
+    /**
+     * TEFAS (tefas.gov.tr) — Türkiye Elektronik Fon Alım Satım Platformu'nun resmî
+     * fon verisi ucu. Takasbank işletir, veri kamuya açıktır.
+     */
+    public static final String TEFAS = "tefas";
+
+    /**
+     * TradingView tarayıcı ucu — BİST hisselerinin fiyat/değişim/hacim listesi.
+     * Belgelenmemiş bir uçtur; şartları üçüncü taraflara yeniden sunuma izin vermez.
+     */
+    public static final String TRADINGVIEW_SCANNER = "tradingview-scanner";
 
     /** İş Yatırım — temel veriler, BİST endeksi, VİOP kontratları. */
     public static final String ISYATIRIM = "isyatirim";

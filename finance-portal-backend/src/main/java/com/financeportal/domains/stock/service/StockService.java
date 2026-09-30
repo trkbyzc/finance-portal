@@ -56,7 +56,7 @@ public class StockService {
         }, 5);
     }
 
-    // Hafta sonu / piyasa kapalıyken Fintables tick endpoint v=null döner ve liste boşalır.
+    // Hafta sonu / piyasa kapalıyken kaynak fiyatı boş döner ve liste boşalır.
     // Son başarılı snapshot 48 saat ayrı bir Redis key'inde tutulur; canlı boşsa oradan beslenir.
     private static final String BIST_LAST_GOOD_KEY = "cache:bist:last-good";
 

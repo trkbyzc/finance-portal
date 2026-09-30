@@ -20,7 +20,7 @@ public class TurkishStockChartStrategy implements ChartDataStrategy {
 
     @Override
     public boolean supports(String category, String symbol) {
-        // Sadece frontend'den TR_STOCK kategorisi gelirse çalışır (Fintables hisseleri)
+        // Sadece frontend'den TR_STOCK kategorisi gelirse çalışır (BİST hisseleri)
         return "TR_STOCK".equalsIgnoreCase(category);
     }
 
@@ -28,7 +28,7 @@ public class TurkishStockChartStrategy implements ChartDataStrategy {
     public List<HistoricalDataDto> fetchHistoricalData(String symbol, String range, String interval, String startDate, String endDate) {
         String cleanSymbol = symbol.trim().toUpperCase();
 
-        // Fintables'tan "THYAO" gelir, biz Yahoo'dan çizebilmek için sonuna .IS ekleriz.
+        // Listeden "THYAO" gelir, biz Yahoo'dan çizebilmek için sonuna .IS ekleriz.
         String yahooSymbol = cleanSymbol.endsWith(".IS") ? cleanSymbol : cleanSymbol + ".IS";
 
         log.info("[CHART STRATEGY] Türk Hisse grafiği çekiliyor: {}", yahooSymbol);

@@ -154,7 +154,7 @@ public class DemoMarketData {
     // Alan başına üreticiler
     // ------------------------------------------------------------------
 
-    /** BİST hisseleri — Fintables kapalıyken kullanılır. */
+    /** BİST hisseleri — TradingView tarayıcı ucu kapalıyken kullanılır. */
     public List<StockDto> turkishStocks() {
         List<StockDto> list = new ArrayList<>();
         int i = 0;
@@ -181,7 +181,7 @@ public class DemoMarketData {
         return list;
     }
 
-    /** TEFAS fonları — Fintables kapalıyken kullanılır. */
+    /** TEFAS fonları — TEFAS kaynağı kapalıyken kullanılır. */
     public List<FundDto> turkishFunds() {
         List<FundDto> list = new ArrayList<>();
         for (String code : FUNDS.keySet()) {
