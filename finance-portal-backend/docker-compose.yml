@@ -29,7 +29,7 @@ services:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
+    restart: "no"
 
   keycloak:
     image: quay.io/keycloak/keycloak:24.0.2
@@ -67,14 +67,14 @@ services:
       - ./finance-realm.json:/opt/keycloak/data/import/finance-realm.json:ro
     depends_on:
       - postgres
-    restart: unless-stopped
+    restart: "no"
 
   redis:
     image: redis:7
     container_name: finance-redis
     ports:
       - "6379:6379"
-    restart: unless-stopped
+    restart: "no"
 
   # Lingva Translate — self-hosted Google Translate ön yüzü (no API key gerekir).
   # LibreTranslate'in yerine: ~200-500ms per call (CPU-only LT ~10-30sn idi). Kalite Google'ın.
@@ -85,7 +85,7 @@ services:
     container_name: finance-lingva
     ports:
       - "5050:3000"
-    restart: unless-stopped
+    restart: "no"
 
   openldap:
     image: osixia/openldap:1.5.0
@@ -99,7 +99,7 @@ services:
     volumes:
       - ldap_data:/var/lib/ldap
       - ldap_config:/etc/ldap/slapd.d
-    restart: unless-stopped
+    restart: "no"
 
   phpldapadmin:
     image: osixia/phpldapadmin:latest
@@ -108,10 +108,11 @@ services:
       PHPLDAPADMIN_LDAP_HOSTS: "finance-openldap"
       PHPLDAPADMIN_HTTPS: "false"
     ports:
-      - "8082:80"
+      # 8082 haber servisinin portu (app-news); ikisi ayni anda ayaga kalkamiyordu.
+      - "8085:80"
     depends_on:
       - openldap
-    restart: unless-stopped
+    restart: "no"
 
   zookeeper:
     image: confluentinc/cp-zookeeper:7.5.0
@@ -121,7 +122,7 @@ services:
       ZOOKEEPER_TICK_TIME: 2000
     ports:
       - "2181:2181"
-    restart: unless-stopped
+    restart: "no"
 
   kafka:
     image: confluentinc/cp-kafka:7.5.0
@@ -145,7 +146,7 @@ services:
       KAFKA_DEFAULT_REPLICATION_FACTOR: 1
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_MIN_INSYNC_REPLICAS: 1
-    restart: unless-stopped
+    restart: "no"
 
   opensearch:
     image: opensearchproject/opensearch:2.11.1
@@ -160,7 +161,7 @@ services:
       - "9600:9600"
     volumes:
       - opensearch_data:/usr/share/opensearch/data
-    restart: unless-stopped
+    restart: "no"
     healthcheck:
       test: ["CMD-SHELL", "curl -s http://localhost:9200 || exit 1"]
       interval: 10s
@@ -175,7 +176,7 @@ services:
     environment:
       OPENSEARCH_HOSTS: '["http://opensearch:9200"]'
       DISABLE_SECURITY_DASHBOARDS_PLUGIN: "true"
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       opensearch:
         condition: service_healthy
@@ -185,7 +186,7 @@ services:
     container_name: finance-logstash
     volumes:
       - ./logstash.conf:/usr/share/logstash/pipeline/logstash.conf
-    restart: unless-stopped
+    restart: "no"
     depends_on:
       opensearch:
         condition: service_healthy
@@ -209,7 +210,7 @@ services:
       - "8889:8889"   # Prometheus exporter (collector -> prometheus scrape)
     depends_on:
       - tempo
-    restart: unless-stopped
+    restart: "no"
 
   # Tempo — dağıtık izleme (trace) deposu. Grafana Tempo datasource :3200'e bağlanır.
   tempo:
@@ -221,7 +222,7 @@ services:
       - tempo_data:/var/tempo
     ports:
       - "3200:3200"   # Tempo HTTP API (Grafana)
-    restart: unless-stopped
+    restart: "no"
 
   # Prometheus — metrik deposu. Backend /actuator/prometheus + collector :8889 scrape eder.
   prometheus:
@@ -241,7 +242,7 @@ services:
       - "9090:9090"
     extra_hosts:
       - "host.docker.internal:host-gateway"   # container -> host'taki backend (Linux uyumu)
-    restart: unless-stopped
+    restart: "no"
 
   # Grafana — birleşik görselleştirme (Prometheus + Tempo + OpenSearch).
   grafana:
@@ -268,7 +269,7 @@ services:
       - prometheus
       - tempo
       - opensearch
-    restart: unless-stopped
+    restart: "no"
 
   # ==========================================================================
   #  UYGULAMA — Backend (Spring Boot 3.3.9 + Java 21) + Frontend (React 19 + Nginx)
@@ -352,7 +353,7 @@ services:
         condition: service_started
       otel-collector:
         condition: service_started
-    restart: unless-stopped
+    restart: "no"
 
   # --- Haber servisi ---
   # Yerelde de ayri bir konteyner olarak calisir ki gelistirme ortami canliyla
@@ -364,7 +365,7 @@ services:
       dockerfile: Dockerfile
     image: finance-portal-news:dev
     container_name: finance-app-news
-    restart: unless-stopped
+    restart: "no"
     ports:
       # Yerelde dogrudan erisim (nginx'e ugramadan denemek icin).
       - "8082:8082"
@@ -397,13 +398,9 @@ services:
     depends_on:
       - app-backend
       - app-news
-    restart: unless-stopped
+    restart: "no"
 
-  # SonarQube — kod kalitesi / statik analiz.
-  # NORMAL `docker compose up` ile BAŞLAMAZ (profiles: sonar).
-  # Sadece istenince:  docker compose --profile sonar up -d sonarqube
-  # İlk giriş: admin / admin → şifre değiştir → My Account > Security > token üret
-  # Dokümantasyon: docs/sonar.md
+  # PostgreSQL yonetim arayuzu.
   pgadmin:
     image: dpage/pgadmin4:latest
     container_name: finance-pgadmin
@@ -416,8 +413,13 @@ services:
       - pgadmin_data:/var/lib/pgadmin
     depends_on:
       - postgres
-    restart: unless-stopped
+    restart: "no"
 
+  # SonarQube — kod kalitesi / statik analiz.
+  # NORMAL `docker compose up` ile BAŞLAMAZ (profiles: sonar).
+  # Sadece istenince:  docker compose --profile sonar up -d sonarqube
+  # İlk giriş: admin / admin → şifre değiştir → My Account > Security > token üret
+  # Dokümantasyon: docs/sonar.md
   sonarqube:
     image: sonarqube:community
     container_name: finance-sonarqube
@@ -431,7 +433,7 @@ services:
       - sonarqube_data:/opt/sonarqube/data
       - sonarqube_extensions:/opt/sonarqube/extensions
       - sonarqube_logs:/opt/sonarqube/logs
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   postgres_data:
