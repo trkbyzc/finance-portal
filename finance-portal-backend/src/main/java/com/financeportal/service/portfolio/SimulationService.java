@@ -246,14 +246,20 @@ public class SimulationService {
      * Yahoo Finance "max" range çok eski hisseler için monthly bar döndürebilir; "10y" ve altı daily'dir.
      * investmentDate null ise (getEarliestAvailableDate) "max" kullanılır.
      */
+    /**
+     * Yatırım tarihine göre veri kaynağından istenecek aralık.
+     *
+     * <p>Yalnızca istemcilerin GERÇEKTEN tanıdığı aralıklar kullanılır. Daha önce
+     * "2y"/"10y"/"max" da döndürülüyordu, ama bu değerler istemcilerin aralık
+     * tablolarında yok: tanınmayan aralık son 30 güne düşüyor ve geçmiş tarihli
+     * simülasyon "Seçilen tarih historical aralığın dışında" uyarısı veriyordu
+     * (ne-olurdu ekranında döviz serileri bu yüzden bomboş geliyordu).
+     * "1y" ve "5y" tek bir istisna dışında (VİOP) bütün kaynaklarda tanımlı.
+     */
     private static String rangeFor(LocalDate from) {
-        if (from == null) return "max";
+        if (from == null) return "5y";
         long days = ChronoUnit.DAYS.between(from, LocalDate.now());
-        if (days <= 365) return "1y";
-        if (days <= 730) return "2y";
-        if (days <= 1825) return "5y";
-        if (days <= 3650) return "10y";
-        return "max";
+        return days <= 365 ? "1y" : "5y";
     }
 
     /**
