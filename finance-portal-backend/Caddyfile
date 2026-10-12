@@ -105,3 +105,15 @@
 {$ROOT_DOMAIN} {
 	redir https://{$APP_DOMAIN}{uri} permanent
 }
+
+# --- TEKIN YKS: ayri proje (~/tekin-yks), kendi konteynerleri ---
+# Sayfayi, API yonlendirmesini ve guvenlik basliklarini tekin-yks-web kendisi verir;
+# burada yalnizca TLS sonlandirilip ortak Docker agi uzerinden ona iletilir.
+yks.turkbey.dev {
+	reverse_proxy tekin-yks-web:80
+
+	log {
+		output stdout
+		format console
+	}
+}
