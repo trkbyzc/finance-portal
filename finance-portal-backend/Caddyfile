@@ -117,3 +117,15 @@ yks.turkbey.dev {
 		format console
 	}
 }
+
+# --- GÜYAP Site Yönetimi demosu: ayri proje (~/guyap-demo), musteri isi ---
+# Asil site yayina girince (kendi alan adi + Cloudflare Pages) bu blok ve ~/guyap-demo silinecek.
+# Sayfalari ve guvenlik basliklarini guyap-demo-web kendisi verir; burada yalnizca TLS sonlandirilir.
+guyap.turkbey.dev {
+	reverse_proxy guyap-demo-web:80
+
+	log {
+		output stdout
+		format console
+	}
+}
