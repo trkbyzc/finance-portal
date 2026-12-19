@@ -6,3 +6,6 @@ finance-portal-frontend/*.js             linguist-detectable=false
 finance-portal-frontend/*.ts             linguist-detectable=false
 finance-portal-frontend/src/**/*.test.js  linguist-detectable=false
 finance-portal-frontend/src/**/*.test.jsx linguist-detectable=false
+
+# Shell scripts run under bash, which rejects Windows line endings
+*.sh text eol=lf
